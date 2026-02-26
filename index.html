@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Peg Solitaire Triangle</title>
+<style>
+  body { margin: 0; background: #28283c; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: monospace; color: #dcdcdc; }
+  canvas { display: block; }
+  #wrap { text-align: center; }
+  #help { margin-top: 12px; font-size: 14px; line-height: 1.6; }
+  #scores { margin-top: 8px; font-size: 14px; color: #aaa; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="400" height="420"></canvas>
+  <div id="help">
+    QWEASD: move selection &mdash; Shift+dir: jump peg<br>
+    Pegs remaining: <span id="remain">14</span>
+  </div>
+  <div id="scores"></div>
+</div>
+<script>
+const COLS = 5;
+const SPACING = 60;
+const R = 22;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// Build slots
+const slots = [];
+const pos = {};
+const startX = 50, startY = 50;
+for (let col = 0; col < COLS; col++) {
+  const count = COLS - col;
+  for (let row = 0; row < count; row++) {
+    const key = col + ',' + row;
+    slots.push(key);
+    pos[key] = {
+      x: startX + col * (SPACING * 0.866),
+      y: startY + col * (SPACING / 2) + row * SPACING
+    };
+  }
+}
+
+// Directions: Q W E / A S D mapped to [dcol, drow]
+const DIRS = {
+  KeyQ: [-1, 0],   // up-left
+  KeyW: [0, -1],   // up in column
+  KeyE: [1, -1],   // up-right
+  KeyA: [-1, 1],   // down-left
+  KeyS: [0, 1],    // down in column
+  KeyD: [1, 0],    // down-right
+};
+
+function valid(col, row) {
+  return col >= 0 && col < COLS && row >= 0 && row < COLS - col;
+}
+function neighbor(col, row, dc, dr) {
+  const nc = col + dc, nr = row + dr;
+  return valid(nc, nr) ? [nc, nr] : null;
+}
+function key(c, r) { return c + ',' + r; }
+
+// State
+let pegs = new Set();
+let selected = null;
+let jumpTarget = null;
+let shiftDir = null;
+let scores = [];
+
+function reset() {
+  pegs.clear();
+  selected = null;
+  jumpTarget = null;
+  shiftDir = null;
+  for (const s of slots) pegs.add(s);
+  pegs.delete(key(2, 1));
+}
+reset();
+
+function hasAnyMoves() {
+  for (const s of pegs) {
+    const [c, r] = s.split(',').map(Number);
+    for (const [dc, dr] of Object.values(DIRS)) {
+      const mid = neighbor(c, r, dc, dr);
+      if (mid && pegs.has(key(...mid))) {
+        const land = neighbor(mid[0], mid[1], dc, dr);
+        if (land && !pegs.has(key(...land))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function moveSelection(dc, dr) {
+  if (!selected) {
+    for (const s of pegs) { selected = s; break; }
+    return;
+  }
+  const [c, r] = selected.split(',').map(Number);
+  const nc = c + dc, nr = r + dr;
+  if (valid(nc, nr)) selected = key(nc, nr);
+}
+
+function computeJumpTarget(dc, dr) {
+  if (!selected || !pegs.has(selected)) return null;
+  const [c, r] = selected.split(',').map(Number);
+  const mid = neighbor(c, r, dc, dr);
+  if (mid && pegs.has(key(...mid))) {
+    const land = neighbor(mid[0], mid[1], dc, dr);
+    if (land && !pegs.has(key(...land))) return key(...land);
+  }
+  return null;
+}
+
+function tryJump(dc, dr) {
+  if (!selected || !pegs.has(selected)) return;
+  const [c, r] = selected.split(',').map(Number);
+  const mid = neighbor(c, r, dc, dr);
+  if (mid && pegs.has(key(...mid))) {
+    const land = neighbor(mid[0], mid[1], dc, dr);
+    if (land && !pegs.has(key(...land))) {
+      pegs.delete(selected);
+      pegs.delete(key(...mid));
+      const lk = key(...land);
+      pegs.add(lk);
+      selected = lk;
+      jumpTarget = null;
+    }
+  }
+  jumpTarget = null;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const s of slots) {
+    const p = pos[s];
+    // Slot
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, R, 0, Math.PI * 2);
+    if (s === jumpTarget) ctx.fillStyle = '#c86464';
+    else if (s === selected) ctx.fillStyle = '#64c864';
+    else ctx.fillStyle = '#505064';
+    ctx.fill();
+    // Peg
+    if (pegs.has(s)) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, R - 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#dcb432';
+      ctx.fill();
+    }
+  }
+  document.getElementById('remain').textContent = pegs.size;
+  if (scores.length) {
+    document.getElementById('scores').textContent = 'Scores: ' + scores.slice(-10).join(', ');
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (!(e.code in DIRS)) return;
+  e.preventDefault();
+  const [dc, dr] = DIRS[e.code];
+  if (e.shiftKey) {
+    shiftDir = e.code;
+    jumpTarget = computeJumpTarget(dc, dr);
+  } else {
+    moveSelection(dc, dr);
+  }
+  draw();
+});
+
+document.addEventListener('keyup', e => {
+  if (!(e.code in DIRS)) return;
+  if (shiftDir === e.code) {
+    const [dc, dr] = DIRS[e.code];
+    tryJump(dc, dr);
+    shiftDir = null;
+    jumpTarget = null;
+  }
+  // Check game over
+  if (pegs.size && !hasAnyMoves()) {
+    scores.push(pegs.size);
+    reset();
+  }
+  draw();
+});
+
+draw();
+</script>
+</body>
+</html>
